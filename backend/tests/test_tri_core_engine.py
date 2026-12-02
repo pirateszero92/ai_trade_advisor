@@ -1475,6 +1475,72 @@ def test_remediation_v3_no_4h_ema_deadlock_085_atr_sl_and_090_atr_extension():
     assert "EXTENSION_EXCEEDS_MAX_ATR" in res_brk_skip.rejection_codes
 
 
+def test_idm_swept_extreme_ob_with_cvd_absorption_unlocks_when_enabled():
+    """Future Settings Toggle: IDM Swept -> Extreme OB + CVD Absorption unlocks OB retests only when idm_extreme_ob_enabled=True."""
+    base_policy = {
+        "version": "15m-remediation-v3",
+        "pause_displacement_retest": True,
+        "idm_extreme_ob_enabled": True,
+        "momentum_skip_extension_atr": 0.90,
+        "min_sl_atr_multiple": 0.85,
+    }
+    frame = _frame().copy()
+    frame["high"] = 100.5
+    frame["low"] = 99.5
+    frame["close"] = 100.0
+    frame.loc[frame.index[16:19], ["open", "high", "low", "close"]] = [101.0, 101.5, 100.5, 101.0]
+
+    def _make_ob_sig(is_extreme: bool, idm_swept: bool, absorption: bool):
+        sig = _signal()
+        sig.liquidity_swept = False
+        sig.liquidity_sweep = {}
+        sig.intraday_bias = "bullish"
+        sig.market_regime = {"regime": "ranging", "direction": "bullish"}
+        sig.delta_ratio = 0.20
+        sig.delta_absorption = absorption
+        sig.delta_absorption_type = "bullish_absorption" if absorption else None
+        sig.displacement = {
+            "direction": "long",
+            "index": 15,
+            "structure_break_index": 15,
+            "structure_break_id": "swing:BOS:bullish:15:100.0",
+        }
+        ob = Zone("ob", "bullish", top=99.9, bottom=98.5, index=14, confirmed_index=15, source="swing")
+        ob.is_extreme = is_extreme
+        ob.is_inducement = not is_extreme
+        ob.idm_swept = idm_swept
+        sig.order_blocks = [ob]
+        return sig
+
+    # 1. Decoy OB (not extreme) -> still paused
+    res_decoy = TriCoreSetupEngine.evaluate(_make_ob_sig(False, True, True), frame, base_policy)
+    assert not res_decoy.actionable
+    assert "DISPLACEMENT_RETEST_PAUSED" in res_decoy.rejection_codes
+
+    # 2. Extreme OB without IDM swept -> still paused
+    res_no_sweep = TriCoreSetupEngine.evaluate(_make_ob_sig(True, False, True), frame, base_policy)
+    assert not res_no_sweep.actionable
+    assert "DISPLACEMENT_RETEST_PAUSED" in res_no_sweep.rejection_codes
+
+    # 3. Extreme OB + IDM swept, but no CVD absorption -> still paused
+    res_no_abs = TriCoreSetupEngine.evaluate(_make_ob_sig(True, True, False), frame, base_policy)
+    assert not res_no_abs.actionable
+    assert "DISPLACEMENT_RETEST_PAUSED" in res_no_abs.rejection_codes
+
+    # 4. Extreme OB + IDM swept + CVD absorption -> APPROVED!
+    res_ok = TriCoreSetupEngine.evaluate(_make_ob_sig(True, True, True), frame, base_policy)
+    assert res_ok.actionable is True
+    assert res_ok.setup_type == "displacement_retest"
+    assert any("Institutional IDM Swept -> Extreme OB + CVD bullish_absorption" in e for e in res_ok.evidence)
+
+    # 5. Toggle OFF (default) -> even full IDM+Extreme+Absorption remains paused
+    off_policy = {**base_policy, "idm_extreme_ob_enabled": False}
+    res_off = TriCoreSetupEngine.evaluate(_make_ob_sig(True, True, True), frame, off_policy)
+    assert not res_off.actionable
+    assert "DISPLACEMENT_RETEST_PAUSED" in res_off.rejection_codes
+
+
+
 
 
 

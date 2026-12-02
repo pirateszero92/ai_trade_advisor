@@ -1874,11 +1874,11 @@ class SMCEngine:
             cand_idx = -1
             if signal.internal_lows:
                 for il in reversed(signal.internal_lows):
-                    if il.index < n - 2:
+                    if il.confirmed_index <= n - 1 and il.index < n - 1:
                         cand_idm_low = float(il.price)
                         cand_idx = il.index
                         break
-            if cand_idm_low is None:
+            if cand_idm_low is None and n >= 10:
                 lookback = min(15, n - 2)
                 recent_low_idx = int(np.argmin(lows[-lookback:-1])) + (n - lookback)
                 cand_idm_low = float(lows[recent_low_idx])
@@ -1897,7 +1897,7 @@ class SMCEngine:
                     signal.inducement_swept = True
 
                 for ob in signal.order_blocks:
-                    if ob.direction == "bullish":
+                    if ob.direction == "bullish" and cand_idx > ob.index:
                         if ob.top > cand_idm_low:
                             ob.is_inducement = True
                             ob.is_extreme = False
@@ -1912,11 +1912,11 @@ class SMCEngine:
             cand_idx = -1
             if signal.internal_highs:
                 for ih in reversed(signal.internal_highs):
-                    if ih.index < n - 2:
+                    if ih.confirmed_index <= n - 1 and ih.index < n - 1:
                         cand_idm_high = float(ih.price)
                         cand_idx = ih.index
                         break
-            if cand_idm_high is None:
+            if cand_idm_high is None and n >= 10:
                 lookback = min(15, n - 2)
                 recent_high_idx = int(np.argmax(highs[-lookback:-1])) + (n - lookback)
                 cand_idm_high = float(highs[recent_high_idx])
@@ -1935,7 +1935,7 @@ class SMCEngine:
                     signal.inducement_swept = True
 
                 for ob in signal.order_blocks:
-                    if ob.direction == "bearish":
+                    if ob.direction == "bearish" and cand_idx > ob.index:
                         if ob.bottom < cand_idm_high:
                             ob.is_inducement = True
                             ob.is_extreme = False

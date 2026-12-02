@@ -22,6 +22,7 @@ tri_core_policy:
   minimum_rr: 1.5
   allow_counter_trend_sweep: true
   pause_displacement_retest: true
+  idm_extreme_ob_enabled: false
   momentum_skip_extension_atr: 0.90
   min_sl_atr_multiple: 0.85
   # Candidate seeds: calibrate with chronological rolling walk-forward data.

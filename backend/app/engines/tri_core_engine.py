@@ -36,6 +36,7 @@ class TriCorePolicy:
     counter_trend_filter_enabled: bool = True
     allow_counter_trend_sweep: bool = False
     pause_displacement_retest: bool = False
+    idm_extreme_ob_enabled: bool = False
     momentum_skip_extension_atr: float = 0.0
     min_sl_atr_multiple: float = 0.0
     candidate_selection_mode: Literal["rr_then_grade", "grade_then_rr"] = "rr_then_grade"
@@ -70,6 +71,9 @@ class TriCorePolicy:
             )),
             pause_displacement_retest=bool(values.get(
                 "pause_displacement_retest", cls.pause_displacement_retest
+            )),
+            idm_extreme_ob_enabled=bool(values.get(
+                "idm_extreme_ob_enabled", cls.idm_extreme_ob_enabled
             )),
             momentum_skip_extension_atr=float(values.get(
                 "momentum_skip_extension_atr", cls.momentum_skip_extension_atr
@@ -1410,7 +1414,24 @@ class TriCoreSetupEngine:
                         zone_source == "internal"
                         or break_id_str.startswith("internal:")
                     )
-                    if (
+                    expected_abs_type = "bullish_absorption" if side == "long" else "bearish_absorption"
+                    has_matching_absorption = (
+                        bool(getattr(signal, "delta_absorption", False))
+                        and str(getattr(signal, "delta_absorption_type", "") or "").lower() == expected_abs_type
+                    )
+                    is_qualified_idm_extreme_ob = (
+                        policy.idm_extreme_ob_enabled
+                        and zone.kind == "ob"
+                        and bool(getattr(zone, "is_extreme", False))
+                        and not bool(getattr(zone, "is_inducement", False))
+                        and bool(getattr(zone, "idm_swept", False))
+                        and has_matching_absorption
+                    )
+                    if is_qualified_idm_extreme_ob:
+                        evidence_items.append(
+                            f"Institutional IDM Swept -> Extreme OB + CVD {expected_abs_type}"
+                        )
+                    elif (
                         policy.pause_displacement_retest
                         and setup_type == "displacement_retest"
                         and not is_unicorn
@@ -1424,6 +1445,7 @@ class TriCoreSetupEngine:
                         regime_label in {"ranging", "volatile"}
                         and (zone.kind == "ob" or is_internal_structure)
                         and not is_unicorn
+                        and not is_qualified_idm_extreme_ob
                     ):
                         _add_rejection(
                             f"Setup B ({setup_type}) suppressed in {regime_label} regime: Order Block / internal structure before sweep is an inducement trap (wait for Setup A liquidity sweep)",
