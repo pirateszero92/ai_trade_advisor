@@ -1466,6 +1466,7 @@ class RiskConfigRequest(BaseModel):
     min_confluence: Optional[float] = Field(default=None, ge=40.0, le=100.0)
     multi_stage_tp_enabled: Optional[bool] = None
     ping_pong_enabled: Optional[bool] = None
+    idm_extreme_ob_enabled: Optional[bool] = None
 
 
 def _runtime_contract_metadata(runtime: dict[str, Any]) -> dict[str, Any]:
@@ -1565,6 +1566,9 @@ async def get_risk_config(_key: str = Depends(verify_api_key)):
         ping_pong_enabled = bool(data.get(
             "ping_pong_enabled", False
         ))
+        idm_extreme_ob_enabled = bool(data.get(
+            "idm_extreme_ob_enabled", False
+        ))
         binance_trading_mode = str(data.get(
             "binance_trading_mode", getattr(cfg, "binance_trading_mode", "futures")
         ))
@@ -1600,6 +1604,7 @@ async def get_risk_config(_key: str = Depends(verify_api_key)):
         "min_confluence": min_confluence,
         "multi_stage_tp_enabled": multi_stage_tp_enabled,
         "ping_pong_enabled": ping_pong_enabled,
+        "idm_extreme_ob_enabled": idm_extreme_ob_enabled,
         "config_contract": _runtime_contract_metadata(data),
     }
 
@@ -1742,6 +1747,17 @@ async def update_risk_config(
                     update_strategy_section(STRATEGY_FILE, "regime_policy", rp)
             except Exception as strat_err:
                 logger.warning(f"Could not synchronize ping_pong_enabled: {strat_err}")
+        if req.idm_extreme_ob_enabled is not None:
+            updates["idm_extreme_ob_enabled"] = bool(req.idm_extreme_ob_enabled)
+            try:
+                from app.core.strategy_config_store import read_strategy_config, update_strategy_section
+                from app.engines.strategy_engine import STRATEGY_FILE
+                strat = read_strategy_config(STRATEGY_FILE)
+                tcp = dict(strat.get("tri_core_policy", {}))
+                tcp["idm_extreme_ob_enabled"] = bool(req.idm_extreme_ob_enabled)
+                update_strategy_section(STRATEGY_FILE, "tri_core_policy", tcp)
+            except Exception as strat_err:
+                logger.warning(f"Could not synchronize idm_extreme_ob_enabled: {strat_err}")
         # MTF is permanently informational-only.
         updates["mtf_hierarchy_required"] = False
         saved = update_runtime_config(updates)
@@ -1820,6 +1836,7 @@ class RuntimeSettingsUpdateRequest(BaseModel):
     min_confluence: Optional[float] = Field(default=None, ge=40.0, le=100.0)
     multi_stage_tp_enabled: Optional[bool] = None
     ping_pong_enabled: Optional[bool] = None
+    idm_extreme_ob_enabled: Optional[bool] = None
 
 
 @router.get("/runtime")
@@ -1881,6 +1898,17 @@ async def update_runtime_settings(
                 update_strategy_section(STRATEGY_FILE, "regime_policy", rp)
         except Exception as strat_err:
             logger.warning(f"Could not synchronize strategy ping_pong_enabled: {strat_err}")
+    if req.idm_extreme_ob_enabled is not None:
+        updates["idm_extreme_ob_enabled"] = bool(req.idm_extreme_ob_enabled)
+        try:
+            from app.core.strategy_config_store import read_strategy_config, update_strategy_section
+            from app.engines.strategy_engine import STRATEGY_FILE
+            strat = read_strategy_config(STRATEGY_FILE)
+            tcp = dict(strat.get("tri_core_policy", {}))
+            tcp["idm_extreme_ob_enabled"] = bool(req.idm_extreme_ob_enabled)
+            update_strategy_section(STRATEGY_FILE, "tri_core_policy", tcp)
+        except Exception as strat_err:
+            logger.warning(f"Could not synchronize strategy idm_extreme_ob_enabled: {strat_err}")
 
     if updates:
         saved = update_runtime_config(updates)

@@ -110,6 +110,8 @@ class SettingsState {
 
   final bool pingPongEnabled;
 
+  final bool idmExtremeObEnabled;
+
   final bool mtfHierarchyRequired;
 
 
@@ -193,6 +195,8 @@ class SettingsState {
     this.multiStageTpEnabled = true,
 
     this.pingPongEnabled = true,
+
+    this.idmExtremeObEnabled = false,
 
     this.mtfHierarchyRequired = false,
 
@@ -279,6 +283,8 @@ class SettingsState {
     bool? multiStageTpEnabled,
 
     bool? pingPongEnabled,
+
+    bool? idmExtremeObEnabled,
 
     bool? mtfHierarchyRequired,
 
@@ -381,6 +387,8 @@ class SettingsState {
       multiStageTpEnabled: multiStageTpEnabled ?? this.multiStageTpEnabled,
 
       pingPongEnabled: pingPongEnabled ?? this.pingPongEnabled,
+
+      idmExtremeObEnabled: idmExtremeObEnabled ?? this.idmExtremeObEnabled,
 
       mtfHierarchyRequired: mtfHierarchyRequired ?? this.mtfHierarchyRequired,
 
@@ -584,6 +592,12 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
 
               state.pingPongEnabled,
 
+      idmExtremeObEnabled:
+
+          prefs.getBool('idm_extreme_ob_enabled') ??
+
+              state.idmExtremeObEnabled,
+
       mtfHierarchyRequired: false,
 
       lmStudioApiKey: await SafeStorage.read(key: 'lm_studio_api_key') ?? '',
@@ -719,6 +733,10 @@ class SettingsNotifier extends StateNotifier<SettingsState> {
     await prefs.setBool(
 
         'ping_pong_enabled', safeState.pingPongEnabled);
+
+    await prefs.setBool(
+
+        'idm_extreme_ob_enabled', safeState.idmExtremeObEnabled);
 
     await prefs.remove('mtf_hierarchy_required');
 
@@ -1398,6 +1416,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
                 current.pingPongEnabled;
 
+        final newIdmExtremeObEnabled =
+
+            rData['idm_extreme_ob_enabled'] as bool? ??
+
+                current.idmExtremeObEnabled;
+
 
 
         final updated = current.copyWith(
@@ -1453,6 +1477,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           multiStageTpEnabled: newMultiStageTpEnabled,
 
           pingPongEnabled: newPingPongEnabled,
+
+          idmExtremeObEnabled: newIdmExtremeObEnabled,
 
         );
 
@@ -1533,6 +1559,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         await prefs.setBool(
 
             'ping_pong_enabled', newPingPongEnabled);
+
+        await prefs.setBool(
+
+            'idm_extreme_ob_enabled', newIdmExtremeObEnabled);
 
       }
 
@@ -3846,6 +3876,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
 
           'ping_pong_enabled': current.pingPongEnabled,
 
+          'idm_extreme_ob_enabled': current.idmExtremeObEnabled,
+
           'mtf_hierarchy_required': false,
 
         },
@@ -6158,6 +6190,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   await AppApi.dio.post(AppApi.url('/api/v1/settings/runtime'),
 
                       data: {'ping_pong_enabled': v});
+
+                } catch (_) {}
+
+              },
+
+            ),
+
+            Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
+
+            SwitchListTile(
+
+              contentPadding: EdgeInsets.zero,
+
+              title: const Text('IDM Swept Extreme OB + CVD Absorption',
+
+                  style: TextStyle(
+
+                      fontSize: 14,
+
+                      color: Colors.white,
+
+                      fontWeight: FontWeight.w600)),
+
+              subtitle: const Text(
+
+                  'ปลดล็อก Order Block เฉพาะจุด Extreme OB หลังราคา Sweep IDM และมี CVD Absorption ยืนยันเท่านั้น',
+
+                  style: TextStyle(fontSize: 11, color: Colors.white54)),
+
+              value: settings.idmExtremeObEnabled,
+
+              activeThumbColor: AppColors.bullish,
+
+              onChanged: (v) async {
+
+                ref
+
+                    .read(settingsProvider.notifier)
+
+                    .save(settings.copyWith(idmExtremeObEnabled: v));
+
+                try {
+
+                  await AppApi.dio.post(AppApi.url('/api/v1/settings/runtime'),
+
+                      data: {'idm_extreme_ob_enabled': v});
 
                 } catch (_) {}
 

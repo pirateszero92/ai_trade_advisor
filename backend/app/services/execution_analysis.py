@@ -241,7 +241,10 @@ class ExecutionAnalysisService:
             tcp["btc_anchor_gate_enabled"] = bool(runtime.get("btc_anchor_filter_enabled", False))
         tcp.setdefault("allow_counter_trend_sweep", True)
         tcp.setdefault("pause_displacement_retest", True)
-        tcp.setdefault("idm_extreme_ob_enabled", bool(runtime.get("idm_extreme_ob_enabled", False)))
+        if "idm_extreme_ob_enabled" in runtime:
+            tcp["idm_extreme_ob_enabled"] = bool(runtime.get("idm_extreme_ob_enabled", False))
+        else:
+            tcp.setdefault("idm_extreme_ob_enabled", False)
         tcp.setdefault("momentum_skip_extension_atr", 0.90)
         tcp.setdefault("min_sl_atr_multiple", 0.85)
         tcp["binance_trading_mode"] = str(runtime.get("binance_trading_mode", getattr(cfg, "binance_trading_mode", "futures"))).lower()

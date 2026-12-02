@@ -31,6 +31,7 @@ RUNTIME_OWNERSHIP: dict[str, str] = {
     "min_confluence": "strategy",
     "multi_stage_tp_enabled": "execution",
     "ping_pong_enabled": "strategy",
+    "idm_extreme_ob_enabled": "strategy",
     "auto_trade_enabled": "execution",
     "auto_trade_require_ai_approval": "ai",
     "auto_trade_ai_policy": "ai",
@@ -152,6 +153,7 @@ def validate_runtime_config(data: dict[str, Any]) -> dict[str, Any]:
         "loss_streak_halt_enabled",
         "counter_trend_filter_enabled",
         "ping_pong_enabled",
+        "idm_extreme_ob_enabled",
     ):
         if key in clean and not isinstance(clean[key], bool):
             raise ValueError(f"{key} must be boolean")
