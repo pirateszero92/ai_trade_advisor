@@ -1365,115 +1365,50 @@ def test_sweep_limit_entry_clamped_to_reclaimed_level():
     assert setup.entry <= 101.2
 
 
-def test_strict_4h_freight_train_blocks_counter_trend_entries():
-    """Strict 4H freight-train stack blocks counter-trend entries while preserving 4H mixed rebounds."""
-    # Case 1: Strict 4H downtrend (close < EMA20 < EMA50) blocks LONG even if 1H flipped bullish
-    long_sig = _signal()
-    long_sig.market_regime = {"regime": "ranging", "direction": "neutral"}
-    long_sig.intraday_bias = "bullish"
-    long_sig.macro_bias = "bearish"
-    long_sig.macro_strict_trend = "bearish"
-    setup_blocked_long = TriCoreSetupEngine.evaluate(long_sig, _frame())
-    assert not setup_blocked_long.actionable
-    assert "COUNTER_4H_FREIGHT_TRAIN" in setup_blocked_long.rejection_codes
-
-    # Case 2: Strict 4H uptrend (close > EMA20 > EMA50) blocks SHORT even if 1H flipped bearish
-    short_sig = _short_signal()
-    short_sig.market_regime = {"regime": "ranging", "direction": "neutral"}
-    short_sig.intraday_bias = "bearish"
-    short_sig.macro_bias = "bullish"
-    short_sig.macro_strict_trend = "bullish"
-    setup_blocked_short = TriCoreSetupEngine.evaluate(short_sig, _frame())
-    assert not setup_blocked_short.actionable
-    assert "COUNTER_4H_FREIGHT_TRAIN" in setup_blocked_short.rejection_codes
-
-    # Case 3: 4H mixed (price crossed above 4H EMA20 rebound) ALLOWS aligned 1H LONG
-    long_sig_mixed = _signal()
-    long_sig_mixed.market_regime = {"regime": "ranging", "direction": "neutral"}
-    long_sig_mixed.intraday_bias = "bullish"
-    long_sig_mixed.macro_bias = "bearish"
-    long_sig_mixed.macro_strict_trend = "mixed"
-    setup_allowed = TriCoreSetupEngine.evaluate(long_sig_mixed, _frame())
-    assert setup_allowed.actionable is True
-    assert setup_allowed.direction == "long"
-
-
-def test_1h_ema_consensus_overrides_noisy_smc_flip():
-    """1H EMA20/50 anchor prevents noisy 5-bar 1H SMC swing breaks from flipping bias into dead-cat bounces."""
-    from app.services.execution_analysis import (
-        compute_ema_trend_snapshot,
-        resolve_intraday_trend_bias,
-    )
-
-    # Sustained 1H downtrend followed by a tiny 3-bar dead-cat bounce
-    down_closes = list(np.linspace(120.0, 95.0, 70)) + [95.4, 95.8, 96.1]
-    down_df = pd.DataFrame({"close": down_closes})
-    snap_down = compute_ema_trend_snapshot(down_df)
-    assert snap_down["ema_bias"] == "bearish"
-    # Even if 1H SMC flipped bullish on the 3-bar bounce, consensus holds bearish
-    assert resolve_intraday_trend_bias("bullish", snap_down["ema_bias"]) == "bearish"
-
-    # Strict 4H bear stack vs 4H mixed rebound
-    strict_bear_df = pd.DataFrame({"close": list(np.linspace(140.0, 90.0, 70))})
-    assert compute_ema_trend_snapshot(strict_bear_df)["strict_trend"] == "bearish"
-
-    # Rebound where price reclaims above EMA20 while EMA20 < EMA50 -> mixed (not freight-train)
-    rebound_df = pd.DataFrame({"close": list(np.linspace(140.0, 90.0, 68)) + [97.0, 102.0]})
-    snap_rebound = compute_ema_trend_snapshot(rebound_df)
-    assert snap_rebound["ema_bias"] == "bearish"
-    assert snap_rebound["strict_trend"] == "mixed"
-
-    # Short dataframe (<50 bars) gracefully falls back to SMC bias
-    short_df = pd.DataFrame({"close": [100.0, 101.0, 102.0]})
-    snap_short = compute_ema_trend_snapshot(short_df)
-    assert snap_short["ema_bias"] == "neutral"
-    assert resolve_intraday_trend_bias("bullish", snap_short["ema_bias"]) == "bullish"
-
-
-def test_remediation_v2_counter_sweep_pause_ob_extension_skip_and_min_sl_atr():
-    """Verify 15m-remediation-v2 rules:
-    1) allow_counter_trend_sweep=True allows sweep_reversal against intraday_bias while blocking Setup B.
-    2) pause_displacement_retest=True pauses OB displacement_retest (-0.39R net) while keeping Breaker/FVG active.
-    3) momentum_skip_extension_atr=0.50 executes <=0.5 ATR as market_eligible and skips >0.5 ATR.
-    4) min_sl_atr_multiple=1.20 rejects SL < 1.2x ATR15 noise setups.
+def test_remediation_v3_no_4h_ema_deadlock_085_atr_sl_and_090_atr_extension():
+    """Verify 15m-remediation-v3 rules:
+    1) Zero 4H/EMA deadlock; allow_counter_trend_sweep=True allows sweep_reversal against 1H intraday_bias.
+    2) min_sl_atr_multiple=0.85 approves 0.90x-1.15x ATR15 sweeps while rejecting <0.85x ATR15 noise.
+    3) pause_displacement_retest=True pauses OB displacement_retest while keeping Breaker/FVG active.
+    4) momentum_skip_extension_atr=0.90: <=0.35 ATR market, 0.35-0.90 ATR limit at zone edge, >0.90 ATR skip.
     """
-    policy_v2 = {
-        "version": "15m-remediation-v2",
+    policy_v3 = {
+        "version": "15m-remediation-v3",
         "allow_counter_trend_sweep": True,
         "pause_displacement_retest": True,
-        "momentum_skip_extension_atr": 0.50,
-        "min_sl_atr_multiple": 1.20,
+        "momentum_skip_extension_atr": 0.90,
+        "min_sl_atr_multiple": 0.85,
     }
 
-    # 1) Counter-momentum sweep_reversal allowed when SL >= 1.2x ATR (frame ATR = 2.0 -> need SL >= 2.4)
-    sweep_sig = _signal()
-    sweep_sig.intraday_bias = "bearish"
-    sweep_sig.liquidity_sweep["extreme"] = 96.5  # entry ~98.5 -> SL ~96.3 -> risk ~2.2+ (> 1.2x ATR on tighter frame)
     tight_frame = _frame().copy()
     tight_frame["high"] = 100.5
     tight_frame["low"] = 99.5
     tight_frame["close"] = 100.0  # ATR = 1.0
-    sweep_sig.liquidity_sweep["extreme"] = 98.0
+
+    # 1) Normal 15m sweep with ~1.0x ATR SL (which v2 1.2x blocked!) now passes cleanly
+    sweep_sig = _signal()
+    sweep_sig.intraday_bias = "bearish"
+    sweep_sig.liquidity_sweep["extreme"] = 98.8  # entry=99.6 -> stop=98.7 -> risk=0.90 >= 0.85 * 1.0
     sweep_sig.liquidity_sweep["level"] = 99.6
     sweep_sig.liquidity_sweep["reclaim_close"] = 100.0
     sweep_sig.cvd_divergence_evidence["reclaim_close_price"] = 100.0
-    res_sweep = TriCoreSetupEngine.evaluate(sweep_sig, tight_frame, policy_v2)
+    res_sweep = TriCoreSetupEngine.evaluate(sweep_sig, tight_frame, policy_v3)
     assert res_sweep.actionable is True
     assert res_sweep.setup_type == "sweep_reversal"
     assert res_sweep.order_type == "limit"
 
-    # 2) Same sweep with tiny SL (< 1.2x ATR15) rejected by SL_BELOW_MIN_ATR_NOISE
+    # 2) Ultra-tight noise sweep (< 0.85x ATR15) rejected by SL_BELOW_MIN_ATR_NOISE
     noise_sig = _signal()
     noise_sig.intraday_bias = "bearish"
-    noise_sig.liquidity_sweep["extreme"] = 99.2  # risk ~0.7 < 1.2 * 1.0
+    noise_sig.liquidity_sweep["extreme"] = 99.3  # entry=99.8 -> stop=99.2 -> risk=0.60 < 0.85
     noise_sig.liquidity_sweep["level"] = 99.8
     noise_sig.liquidity_sweep["reclaim_close"] = 100.0
     noise_sig.cvd_divergence_evidence["reclaim_close_price"] = 100.0
-    res_noise = TriCoreSetupEngine.evaluate(noise_sig, tight_frame, policy_v2)
+    res_noise = TriCoreSetupEngine.evaluate(noise_sig, tight_frame, policy_v3)
     assert not res_noise.actionable
     assert "SL_BELOW_MIN_ATR_NOISE" in res_noise.rejection_codes
 
-    # 3) OB displacement_retest is paused under policy_v2
+    # 3) OB displacement_retest remains paused
     retest_frame = tight_frame.copy()
     retest_frame.loc[retest_frame.index[16:19], ["open", "high", "low", "close"]] = [
         101.0, 101.5, 100.5, 101.0
@@ -1491,13 +1426,13 @@ def test_remediation_v2_counter_sweep_pause_ob_extension_skip_and_min_sl_atr():
         "structure_break_id": "swing:BOS:bullish:15:100.0",
     }
     ob_sig.order_blocks = [
-        Zone("ob", "bullish", top=99.9, bottom=98.2, index=14, confirmed_index=15, source="swing")
+        Zone("ob", "bullish", top=99.9, bottom=98.5, index=14, confirmed_index=15, source="swing")
     ]
-    res_ob = TriCoreSetupEngine.evaluate(ob_sig, retest_frame, policy_v2)
+    res_ob = TriCoreSetupEngine.evaluate(ob_sig, retest_frame, policy_v3)
     assert not res_ob.actionable
     assert "DISPLACEMENT_RETEST_PAUSED" in res_ob.rejection_codes
 
-    # 4) Breaker retest within <= 0.50 ATR enters market_eligible; > 0.50 ATR skips
+    # 4a) Breaker retest within <= 0.35 ATR enters market_eligible (close=100.0, top=99.7 -> dist=0.30 ATR)
     brk_sig = _signal()
     brk_sig.liquidity_swept = False
     brk_sig.liquidity_sweep = {}
@@ -1512,20 +1447,30 @@ def test_remediation_v2_counter_sweep_pause_ob_extension_skip_and_min_sl_atr():
     }
     brk_sig.order_blocks = []
     brk_sig.breaker_blocks = [
-        Zone("breaker", "bullish", top=99.7, bottom=98.3, index=12, confirmed_index=15, source="swing")
+        Zone("breaker", "bullish", top=99.7, bottom=98.8, index=12, confirmed_index=15, source="swing")
     ]
-    res_brk_ok = TriCoreSetupEngine.evaluate(brk_sig, retest_frame, policy_v2)
-    assert res_brk_ok.actionable is True
-    assert res_brk_ok.setup_type in {"breaker_retest", "breaker_shallow_retest"}
-    assert res_brk_ok.entry_policy == "market_eligible"
+    res_brk_mkt = TriCoreSetupEngine.evaluate(brk_sig, retest_frame, policy_v3)
+    assert res_brk_mkt.actionable is True
+    assert res_brk_mkt.entry_policy == "market_eligible"
 
-    # Price touched breaker on bar 19 (low=99.15) and bounced to close=100.0 (> 0.50 ATR above top=99.2 -> skip)
+    # 4b) Breaker retest at 0.35-0.90 ATR places limit at zone_edge (close=100.0, top=99.4 -> dist=0.60 ATR)
     brk_sig.breaker_blocks = [
-        Zone("breaker", "bullish", top=99.2, bottom=97.8, index=12, confirmed_index=15, source="swing")
+        Zone("breaker", "bullish", top=99.4, bottom=98.4, index=12, confirmed_index=15, source="swing")
     ]
-    retest_frame_ext = retest_frame.copy()
-    retest_frame_ext.loc[retest_frame_ext.index[19], "low"] = 99.15
-    res_brk_skip = TriCoreSetupEngine.evaluate(brk_sig, retest_frame_ext, policy_v2)
+    retest_frame_mid = retest_frame.copy()
+    retest_frame_mid.loc[retest_frame_mid.index[19], "low"] = 99.35
+    res_brk_lim = TriCoreSetupEngine.evaluate(brk_sig, retest_frame_mid, policy_v3)
+    assert res_brk_lim.actionable is True
+    assert res_brk_lim.entry_policy == "limit_retest_only"
+    assert res_brk_lim.entry == 99.4
+
+    # 4c) Breaker retest > 0.90 ATR skips (close=100.0, top=98.9 -> dist=1.10 ATR > 0.90 ATR)
+    brk_sig.breaker_blocks = [
+        Zone("breaker", "bullish", top=98.9, bottom=97.9, index=12, confirmed_index=15, source="swing")
+    ]
+    retest_frame_far = retest_frame.copy()
+    retest_frame_far.loc[retest_frame_far.index[19], "low"] = 98.85
+    res_brk_skip = TriCoreSetupEngine.evaluate(brk_sig, retest_frame_far, policy_v3)
     assert not res_brk_skip.actionable
     assert "EXTENSION_EXCEEDS_MAX_ATR" in res_brk_skip.rejection_codes
 

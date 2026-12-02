@@ -96,7 +96,7 @@ sequenceDiagram
 ### 4. 📈 Transactional OMS & Smart Exits (Tier 3)
 * **PostgreSQL Durable Execution Ledger**: Fully auditable record of fills, fees, slippage, `signal_bar_time`, `config_hash`, and gross/net PnL.
 * **Cost-to-Risk Gate (`<= 25%` of 1R)**: Rejects both pre-trade and limit-touch fills when round-trip fees + spread + slippage exceed 25% of 1R stop distance.
-* **Sweep Limit-Only & Trend Guards**: `sweep_reversal` executes strictly via causal `limit_retest_only` orders; `1H EMA20/50` consensus + `4H` freight-train guard prevent counter-trend whipsaws.
+* **Sweep Limit-Only & 1H SMC Context**: `sweep_reversal` executes strictly via causal `limit_retest_only` orders (unlocked for causal reversals); trend setups use pure `1H` SMC structure without `4H` or `EMA 20/50` filters.
 * **Single-Runner Institutional Exit (`BE @ +1.0R` + Trailing)**:
   1. **Breakeven Shield Exit 🛡️**: Once price reaches **+1.0R**, Stop Loss moves to entry plus fee/slippage/spread buffer with **100% of position intact** (no early partial TP1 scale-out or 0.80R soft-shield tightening, except `range_boundary_ping_pong` when enabled).
   2. **Dynamic Trailing Stop 📈**: Above **+1.5R**, Stop Loss dynamically trails favorable price extremes (`protection_stage: trailing_1_5r` / `trailing_dynamic`) to capture extended moves.
@@ -225,7 +225,7 @@ adb install -r ../web_dist/app-release.apk
 | **Min Confluence Gate** | Enforces mathematical consensus threshold (default: 55–65) across SMC, CVD, and Squeeze. Grade S/A causal setups receive Fast-Pass bypass. |
 | **Adaptive Momentum Entry** | Allows `market_eligible` continuation on strong `BOS` (`|delta| >= 22%`, `trending` + `1H` aligned); `sweep_reversal` is strictly `limit_retest_only`. |
 | **Cost-to-Risk Gate** | Enforces round-trip execution cost $\le 25\%$ of 1R stop distance both pre-trade and at limit-touch. |
-| **Counter-Trend Filter** | Enforces `1H EMA20/50` consensus (`intraday_bias`) and blocks entries fighting strict 3-layer `4H` freight-train stacks (`Price/EMA20/EMA50`). |
+| **Counter-Trend Filter** | Uses pure `1H` SMC structural bias for continuation setups while allowing causal `sweep_reversal` entries (no `4H` or `EMA 20/50` gates). |
 | **Ranging Ping-Pong Mode** | Allows entering Grade B swing trades at Sideway boundaries (Demand/Supply Zone) targeting opposing range boundaries. Controlled via on/off toggle in Settings. |
 | **OI Liquidation Cascade Guard** | Tracks rapid derivatives flushes to prevent buying falling knives and identify true seller/buyer exhaustion bottoms. |
 | **Auto-Breakeven Shield** | Locks initial profit at $+1.0\text{R}$ with 100% position intact (no early TP1 scale-out or 0.80R soft shield). |

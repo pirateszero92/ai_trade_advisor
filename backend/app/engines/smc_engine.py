@@ -161,7 +161,6 @@ class SMCSignal:
     htf_bias: Literal["bullish", "bearish", "neutral"] = "neutral"
     intraday_bias: Literal["bullish", "bearish", "neutral"] = "neutral"
     macro_bias: Literal["bullish", "bearish", "neutral"] = "neutral"
-    macro_strict_trend: Literal["bullish", "bearish", "mixed"] = "mixed"
     macro_obstacles: list[dict[str, Any]] = field(default_factory=list)
     bos: bool = False
     choch: bool = False
@@ -287,7 +286,6 @@ class SMCSignal:
             "htf_bias": self.htf_bias,
             "intraday_bias": self.intraday_bias,
             "macro_bias": self.macro_bias,
-            "macro_strict_trend": self.macro_strict_trend,
             "bos": self.bos,
             "choch": self.choch,
             "structure_event_age": self.structure_event_age,
@@ -416,7 +414,6 @@ class SMCEngine:
         tri_core_policy: dict[str, Any] | None = None,
         intraday_bias: Literal["bullish", "bearish", "neutral"] = "neutral",
         macro_bias: Literal["bullish", "bearish", "neutral"] = "neutral",
-        macro_strict_trend: Literal["bullish", "bearish", "mixed"] = "mixed",
         macro_obstacles: list[dict[str, Any]] | None = None,
         derivatives_sentiment: dict[str, Any] | None = None,
     ) -> SMCSignal:
@@ -452,7 +449,6 @@ class SMCEngine:
             htf_bias=htf_bias,
             intraday_bias=intraday_bias,
             macro_bias=macro_bias,
-            macro_strict_trend=macro_strict_trend,
             macro_obstacles=macro_obstacles or [],
         )
         policy_ttl = TriCorePolicy.from_mapping(tri_core_policy).ttl_bars

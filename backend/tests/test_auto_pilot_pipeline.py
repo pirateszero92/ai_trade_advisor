@@ -1034,27 +1034,12 @@ async def test_track1_sweep_reversal_forced_limit_and_cost_to_risk_25pct_gate():
 
 
 @pytest.mark.anyio
-async def test_e2e_trend_consensus_blocks_dead_cat_and_executes_aligned_through_oms():
-    """End-to-End verification: 1H EMA consensus + 4H strict trend guard flow cleanly to paper_oms.place_order."""
-    from app.engines.tri_core_engine import TriCoreSetupEngine
-    from app.services.execution_analysis import (
-        compute_ema_trend_snapshot,
-        resolve_intraday_trend_bias,
-    )
-
-    # 1) Dead-cat bounce on 1H (1H EMA20 < EMA50, noisy 1H SMC bullish) -> resolves bearish -> blocks LONG
-    htf_down_df = pd.DataFrame({"close": list(np.linspace(120.0, 96.0, 65)) + [96.5, 97.0]})
-    htf_ema = compute_ema_trend_snapshot(htf_down_df)
-    resolved_bias = resolve_intraday_trend_bias("bullish", htf_ema["ema_bias"])
-    assert resolved_bias == "bearish"
-
-    # 2) Aligned Grade-S SHORT with 4H mixed/bearish flows all the way through _evaluate_and_execute_auto_pilot -> place_order
+async def test_e2e_pure_1h_smc_grade_s_executes_through_oms():
+    """End-to-End verification: Pure 1H SMC bias (no 4H / EMA20/50 gates) flows cleanly to paper_oms.place_order."""
     monitor = MarketMonitor(poll_interval_seconds=60)
     df = _create_sample_df()
     sig = _create_sample_signal("SOL/USDT", "short")
-    sig.intraday_bias = resolved_bias
-    sig.macro_bias = "bearish"
-    sig.macro_strict_trend = "bearish"
+    sig.intraday_bias = "bearish"
     sig.entry = 100.0
     sig.stop_loss = 101.0
     sig.take_profit = 97.5

@@ -1102,7 +1102,6 @@ class TriCoreSetupEngine:
         else:
             intraday_bias = htf_bias
         macro_bias = str(getattr(signal, "macro_bias", "neutral") or "neutral").lower()
-        macro_strict_trend = str(getattr(signal, "macro_strict_trend", "mixed") or "mixed").lower()
         macro_obstacles = getattr(signal, "macro_obstacles", []) or []
         is_ranging = (regime_label == "ranging")
         micro = getattr(signal, "micro_momentum", {}) or {}
@@ -1136,16 +1135,6 @@ class TriCoreSetupEngine:
                         counter_trend_rejection = (
                             f"Counter-trend LONG rejected: {('1H intraday trend' if raw_intraday and str(raw_intraday).lower() != 'neutral' else 'HTF bias')} is bearish",
                             "COUNTER_TREND_HTF",
-                        )
-                    elif macro_strict_trend == "bearish" and side == "long":
-                        counter_trend_rejection = (
-                            "Counter-trend LONG rejected: 4H strict freight-train downtrend (price < EMA20 < EMA50)",
-                            "COUNTER_4H_FREIGHT_TRAIN",
-                        )
-                    elif macro_strict_trend == "bullish" and side == "short":
-                        counter_trend_rejection = (
-                            "Counter-trend SHORT rejected: 4H strict freight-train uptrend (price > EMA20 > EMA50)",
-                            "COUNTER_4H_FREIGHT_TRAIN",
                         )
 
                 if counter_trend_rejection is not None and not policy.allow_counter_trend_sweep:
@@ -1484,13 +1473,13 @@ class TriCoreSetupEngine:
                             evidence_items.append(
                                 f"Proactive Trend Limit Armed at {zone_label} edge ({zone_edge:.4f}) after Swing BOS"
                             )
-                    elif (
-                        policy.momentum_skip_extension_atr > 0
-                        and not is_internal_structure
-                        and dist_from_edge <= (policy.momentum_skip_extension_atr * atr)
-                    ):
-                        disp_entry = entry
-                        disp_entry_policy = "market_eligible"
+                    elif policy.momentum_skip_extension_atr > 0 and atr > 0:
+                        if not is_internal_structure and dist_from_edge <= (0.35 * atr):
+                            disp_entry = entry
+                            disp_entry_policy = "market_eligible"
+                        else:
+                            disp_entry = zone_edge
+                            disp_entry_policy = "limit_retest_only"
                     elif dist_from_edge > threshold_extension:
                         disp_entry = zone_edge
                         disp_entry_policy = "limit_retest_only"

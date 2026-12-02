@@ -107,67 +107,6 @@ class ExecutionAnalysis:
         )
 
 
-def compute_ema_trend_snapshot(df: pd.DataFrame | None) -> dict[str, Any]:
-    """Compute EMA20/EMA50 directional bias and strict 3-layer stack on closed candles."""
-    if df is None or df.empty:
-        return {
-            "ema_bias": "neutral",
-            "strict_trend": "mixed",
-            "ema20": None,
-            "ema50": None,
-            "close": None,
-        }
-    close_col = next((c for c in df.columns if str(c).lower() == "close"), None)
-    if close_col is None:
-        return {
-            "ema_bias": "neutral",
-            "strict_trend": "mixed",
-            "ema20": None,
-            "ema50": None,
-            "close": None,
-        }
-    closes = pd.to_numeric(df[close_col], errors="coerce").dropna()
-    if len(closes) < 50:
-        return {
-            "ema_bias": "neutral",
-            "strict_trend": "mixed",
-            "ema20": None,
-            "ema50": None,
-            "close": float(closes.iloc[-1]) if not closes.empty else None,
-        }
-    ema20 = float(closes.ewm(span=20, adjust=False).mean().iloc[-1])
-    ema50 = float(closes.ewm(span=50, adjust=False).mean().iloc[-1])
-    last_close = float(closes.iloc[-1])
-    ema_bias = "bullish" if ema20 > ema50 else "bearish" if ema20 < ema50 else "neutral"
-    if last_close > ema20 > ema50:
-        strict_trend = "bullish"
-    elif last_close < ema20 < ema50:
-        strict_trend = "bearish"
-    else:
-        strict_trend = "mixed"
-    return {
-        "ema_bias": ema_bias,
-        "strict_trend": strict_trend,
-        "ema20": round(ema20, 6),
-        "ema50": round(ema50, 6),
-        "close": round(last_close, 6),
-    }
-
-
-def resolve_intraday_trend_bias(smc_bias: str, ema_bias: str) -> str:
-    """Resolve 1H intraday trend using SMC + EMA20/50 consensus.
-
-    Empirical 81-trade study showed counter-1H-EMA20/50 trades lost -$68.43
-    (50.0% WR) vs +$78.86 (58.2% WR) when aligned. A noisy 5-bar 1H SMC break
-    must not flip intraday_bias against the 1H EMA20/50 trend anchor.
-    """
-    smc = str(smc_bias or "neutral").lower()
-    ema = str(ema_bias or "neutral").lower()
-    if ema in {"bullish", "bearish"}:
-        return ema
-    return smc if smc in {"bullish", "bearish"} else "neutral"
-
-
 def analyze_execution_frame(
     *,
     frame: pd.DataFrame,
@@ -178,7 +117,6 @@ def analyze_execution_frame(
     htf_bias: str = "neutral",
     intraday_bias: str = "neutral",
     macro_bias: str = "neutral",
-    macro_strict_trend: str = "mixed",
     macro_obstacles: list[dict[str, Any]] | None = None,
     micro_momentum: dict[str, Any] | None = None,
     derivatives_sentiment: dict[str, Any] | None = None,
@@ -202,7 +140,6 @@ def analyze_execution_frame(
         tri_core_policy=config_snapshot.get("tri_core_policy"),
         intraday_bias=intraday_bias,
         macro_bias=macro_bias,
-        macro_strict_trend=macro_strict_trend,
         macro_obstacles=macro_obstacles,
         derivatives_sentiment=derivatives_sentiment,
     )
@@ -307,8 +244,8 @@ class ExecutionAnalysisService:
             tcp["btc_anchor_gate_enabled"] = bool(runtime.get("btc_anchor_filter_enabled", False))
         tcp.setdefault("allow_counter_trend_sweep", True)
         tcp.setdefault("pause_displacement_retest", True)
-        tcp.setdefault("momentum_skip_extension_atr", 0.50)
-        tcp.setdefault("min_sl_atr_multiple", 1.20)
+        tcp.setdefault("momentum_skip_extension_atr", 0.90)
+        tcp.setdefault("min_sl_atr_multiple", 0.85)
         tcp["binance_trading_mode"] = str(runtime.get("binance_trading_mode", getattr(cfg, "binance_trading_mode", "futures"))).lower()
         config["tri_core_policy"] = tcp
         if "oi_tracker_enabled" in runtime:
@@ -652,10 +589,6 @@ class ExecutionAnalysisService:
             htf_tf = str(setup_role.get("timeframe", "1h"))
             htf_limit = int(setup_role.get("lookback", 120))
 
-            bias_role = profiles["roles"].get("bias", {})
-            macro_tf = str(bias_role.get("timeframe", "4h"))
-            macro_limit = int(bias_role.get("lookback", 120))
-
             frame_coro = self._market.get_ohlcv(
                 symbol,
                 effective_tf,
@@ -672,14 +605,6 @@ class ExecutionAnalysisService:
                 limit=htf_limit,
                 closed_only=True,
             )
-            macro_coro = self._market.get_ohlcv(
-                symbol,
-                macro_tf,
-                market_type,
-                exchange,
-                limit=macro_limit,
-                closed_only=True,
-            )
             m5_coro = (
                 self._market.get_ohlcv(
                     symbol,
@@ -694,12 +619,12 @@ class ExecutionAnalysisService:
             )
 
             if m5_coro is not None:
-                frame_res, htf_res, macro_res, m5_res = await asyncio.gather(
-                    frame_coro, htf_coro, macro_coro, m5_coro, return_exceptions=True
+                frame_res, htf_res, m5_res = await asyncio.gather(
+                    frame_coro, htf_coro, m5_coro, return_exceptions=True
                 )
             else:
-                frame_res, htf_res, macro_res = await asyncio.gather(
-                    frame_coro, htf_coro, macro_coro, return_exceptions=True
+                frame_res, htf_res = await asyncio.gather(
+                    frame_coro, htf_coro, return_exceptions=True
                 )
                 m5_res = None
 
@@ -723,51 +648,7 @@ class ExecutionAnalysisService:
                     logger.debug(f"HTF bias computation note: {htf_err}")
 
             calculated_macro_bias = "neutral"
-            calculated_macro_strict_trend = "mixed"
             calculated_macro_obstacles: list[dict[str, Any]] = []
-            if not isinstance(macro_res, Exception) and macro_res is not None and not macro_res.empty:
-                try:
-                    macro_ema_snapshot = compute_ema_trend_snapshot(macro_res)
-                    calculated_macro_strict_trend = str(
-                        macro_ema_snapshot.get("strict_trend", "mixed") or "mixed"
-                    ).lower()
-                    def _run_macro_smc():
-                        return SMCEngine(**bias_role.get("smc", profile["smc"])).analyze(
-                            macro_res.copy(), symbol, macro_tf
-                        )
-                    macro_smc = await asyncio.to_thread(_run_macro_smc)
-                    calculated_macro_bias = str(macro_smc.bias or "neutral").lower()
-                    for ob in getattr(macro_smc, "order_blocks", []):
-                        if getattr(ob, "mitigated", False):
-                            continue
-                        calculated_macro_obstacles.append({
-                            "type": "order_block",
-                            "side": str(getattr(ob, "direction", "") or getattr(ob, "type", "")).lower(),
-                            "mid": float(getattr(ob, "mid", 0.0) or 0.0),
-                            "high": float(getattr(ob, "top", 0.0) or getattr(ob, "high", 0.0) or 0.0),
-                            "low": float(getattr(ob, "bottom", 0.0) or getattr(ob, "low", 0.0) or 0.0),
-                        })
-                    if getattr(macro_smc, "strong_weak_high", None):
-                        swh = macro_smc.strong_weak_high
-                        calculated_macro_obstacles.append({
-                            "type": "swing_high",
-                            "price": float(swh.get("price", 0.0) or 0.0),
-                        })
-                    if getattr(macro_smc, "strong_weak_low", None):
-                        swl = macro_smc.strong_weak_low
-                        calculated_macro_obstacles.append({
-                            "type": "swing_low",
-                            "price": float(swl.get("price", 0.0) or 0.0),
-                        })
-                except Exception as macro_err:
-                    logger.debug(f"Macro bias computation note: {macro_err}")
-
-            # Ensure 1H/4H directional bias is never overridden by a sub-hourly setup role
-            # or left neutral when the higher timeframe has an active trend.
-            if calculated_macro_bias in {"bullish", "bearish"}:
-                if calculated_htf_bias == "neutral" or htf_tf.lower() in {"5m", "15m", "30m"}:
-                    calculated_htf_bias = calculated_macro_bias
-                    calculated_intraday_bias = calculated_macro_bias
 
             calculated_micro_momentum: dict[str, Any] = {}
             if not isinstance(m5_res, Exception) and m5_res is not None and not m5_res.empty and len(m5_res) >= 3:
@@ -816,7 +697,6 @@ class ExecutionAnalysisService:
                 htf_bias=calculated_htf_bias,
                 intraday_bias=calculated_intraday_bias,
                 macro_bias=calculated_macro_bias,
-                macro_strict_trend=calculated_macro_strict_trend,
                 macro_obstacles=calculated_macro_obstacles,
                 micro_momentum=calculated_micro_momentum,
                 derivatives_sentiment=calculated_deriv_dict,
