@@ -118,7 +118,6 @@ def analyze_execution_frame(
     intraday_bias: str = "neutral",
     macro_bias: str = "neutral",
     macro_obstacles: list[dict[str, Any]] | None = None,
-    micro_momentum: dict[str, Any] | None = None,
     derivatives_sentiment: dict[str, Any] | None = None,
 ) -> tuple[SMCSignal, StrategyResult, str]:
     """Pure closed-candle decision function shared by live and backtest paths."""
@@ -143,8 +142,6 @@ def analyze_execution_frame(
         macro_obstacles=macro_obstacles,
         derivatives_sentiment=derivatives_sentiment,
     )
-    if micro_momentum:
-        signal.micro_momentum = micro_momentum
 
     oi_tracker_on = bool(config_snapshot.get("oi_tracker_enabled", True))
     if derivatives_sentiment:
@@ -605,28 +602,10 @@ class ExecutionAnalysisService:
                 limit=htf_limit,
                 closed_only=True,
             )
-            m5_coro = (
-                self._market.get_ohlcv(
-                    symbol,
-                    "5m",
-                    market_type,
-                    exchange,
-                    limit=12,
-                    closed_only=True,
-                )
-                if effective_tf == "15m"
-                else None
-            )
 
-            if m5_coro is not None:
-                frame_res, htf_res, m5_res = await asyncio.gather(
-                    frame_coro, htf_coro, m5_coro, return_exceptions=True
-                )
-            else:
-                frame_res, htf_res = await asyncio.gather(
-                    frame_coro, htf_coro, return_exceptions=True
-                )
-                m5_res = None
+            frame_res, htf_res = await asyncio.gather(
+                frame_coro, htf_coro, return_exceptions=True
+            )
 
             if isinstance(frame_res, Exception) or frame_res is None or frame_res.empty:
                 raise ValueError("No closed execution-timeframe candles available")
@@ -649,24 +628,6 @@ class ExecutionAnalysisService:
 
             calculated_macro_bias = "neutral"
             calculated_macro_obstacles: list[dict[str, Any]] = []
-
-            calculated_micro_momentum: dict[str, Any] = {}
-            if not isinstance(m5_res, Exception) and m5_res is not None and not m5_res.empty and len(m5_res) >= 3:
-                try:
-                    last3 = m5_res.iloc[-3:]
-                    c_open = last3["open"].values
-                    c_close = last3["close"].values
-                    all_green = all(c_close[i] > c_open[i] for i in range(3))
-                    all_red = all(c_close[i] < c_open[i] for i in range(3))
-                    total_pct = ((c_close[-1] - c_open[0]) / c_open[0]) * 100.0 if c_open[0] > 0 else 0.0
-                    calculated_micro_momentum = {
-                        "all_green": all_green,
-                        "all_red": all_red,
-                        "change_pct_3bar": round(total_pct, 2),
-                        "direction": "bullish" if all_green and total_pct > 0.4 else "bearish" if all_red and total_pct < -0.4 else "neutral",
-                    }
-                except Exception:
-                    pass
 
             calculated_deriv_dict: dict[str, Any] | None = None
             if market_type.lower() == "crypto":
@@ -698,7 +659,6 @@ class ExecutionAnalysisService:
                 intraday_bias=calculated_intraday_bias,
                 macro_bias=calculated_macro_bias,
                 macro_obstacles=calculated_macro_obstacles,
-                micro_momentum=calculated_micro_momentum,
                 derivatives_sentiment=calculated_deriv_dict,
             )
 

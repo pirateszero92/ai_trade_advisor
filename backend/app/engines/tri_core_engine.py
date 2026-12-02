@@ -1104,8 +1104,6 @@ class TriCoreSetupEngine:
         macro_bias = str(getattr(signal, "macro_bias", "neutral") or "neutral").lower()
         macro_obstacles = getattr(signal, "macro_obstacles", []) or []
         is_ranging = (regime_label == "ranging")
-        micro = getattr(signal, "micro_momentum", {}) or {}
-        micro_dir = str(micro.get("direction", "neutral")).lower()
 
         for side in ("long", "short"):
             expected_bias = "bullish" if side == "long" else "bearish"
@@ -1340,13 +1338,9 @@ class TriCoreSetupEngine:
             strongly_opposing_delta = (pressure > 0.20 if side == "short" else pressure < -0.20)
             flow_aligned = (pressure >= 0.10 if side == "long" else pressure <= -0.10)
             non_opposing_flow = (not opposing_divergence) and (not strongly_opposing_delta)
-            falling_knife_against = (
-                (side == "long" and micro_dir == "bearish" and pressure < -0.15)
-                or (side == "short" and micro_dir == "bullish" and pressure > 0.15)
-            )
 
             disp_dir = displacement.get("direction") or displacement.get("side")
-            if disp_dir == side and (flow_aligned or non_opposing_flow) and not falling_knife_against:
+            if disp_dir == side and (flow_aligned or non_opposing_flow):
                 zone, is_shallow = _first_lineage_retest(
                     signal,
                     frame,
@@ -1531,8 +1525,8 @@ class TriCoreSetupEngine:
             # -----------------------------------------------------------------
             # SETUP C: Ranging Boundary OB/FVG (Protected against Falling Knives)
             # -----------------------------------------------------------------
-            if policy.ping_pong_enabled and is_ranging and non_opposing_flow and not falling_knife_against:
-                if side == "long" and micro_dir != "bearish":
+            if policy.ping_pong_enabled and is_ranging and non_opposing_flow:
+                if side == "long":
                     bullish_obs = [
                         z for z in getattr(signal, "order_blocks", [])
                         if z.direction == "bullish" and not z.mitigated
@@ -1597,7 +1591,7 @@ class TriCoreSetupEngine:
                                 ],
                             ))
 
-                elif side == "short" and micro_dir != "bullish":
+                elif side == "short":
                     bearish_obs = [
                         z for z in getattr(signal, "order_blocks", [])
                         if z.direction == "bearish" and not z.mitigated

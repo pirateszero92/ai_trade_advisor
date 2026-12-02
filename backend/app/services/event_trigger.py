@@ -1052,26 +1052,16 @@ class MarketMonitor:
                         except Exception:
                             pass
 
-                    # 2. Option 3b: Dynamic Invalidation from Opposing Momentum / Structure Breakdown
+                    # 2. Option 3b: Dynamic Invalidation from Regime Flip / Structure Breakdown
                     if not cancel_reason and signal is not None:
-                        micro = getattr(signal, "micro_momentum", {}) or {}
-                        micro_dir = str(micro.get("direction", "")).lower()
-                        if pos_dir == "long" and micro_dir == "bearish":
-                            chg = float(micro.get("change_pct_3bar", 0.0) or 0.0)
-                            cancel_reason = f"Cancelled: Opposing 5m micro-momentum dump ({chg:.2f}%)"
-                        elif pos_dir == "short" and micro_dir == "bullish":
-                            chg = float(micro.get("change_pct_3bar", 0.0) or 0.0)
-                            cancel_reason = f"Cancelled: Opposing 5m micro-momentum pump (+{chg:.2f}%)"
-
-                        if not cancel_reason:
-                            regime = getattr(signal, "market_regime", {}) or {}
-                            reg_dir = str(regime.get("direction", "")).lower()
-                            reg_type = str(regime.get("regime", "")).lower()
-                            if reg_type == "trending":
-                                if pos_dir == "long" and reg_dir == "bearish":
-                                    cancel_reason = "Cancelled: Market regime flipped to trending bearish"
-                                elif pos_dir == "short" and reg_dir == "bullish":
-                                    cancel_reason = "Cancelled: Market regime flipped to trending bullish"
+                        regime = getattr(signal, "market_regime", {}) or {}
+                        reg_dir = str(regime.get("direction", "")).lower()
+                        reg_type = str(regime.get("regime", "")).lower()
+                        if reg_type == "trending":
+                            if pos_dir == "long" and reg_dir == "bearish":
+                                cancel_reason = "Cancelled: Market regime flipped to trending bearish"
+                            elif pos_dir == "short" and reg_dir == "bullish":
+                                cancel_reason = "Cancelled: Market regime flipped to trending bullish"
 
                         if (
                             not cancel_reason
